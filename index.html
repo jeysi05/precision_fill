@@ -1,0 +1,996 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PrecisionFill // Bench Telemetry</title>
+  <style>
+    :root {
+      --bg: #efefeb;
+      --panel: #fafaf8;
+      --panel-alt: #f4f4f0;
+      --border: #c9c9c2;
+      --border-strong: #8e8e86;
+      --ink: #161614;
+      --muted: #5c5c56;
+      --water: #1d5fa7;
+      --water-fill: rgba(29, 95, 167, 0.22);
+      --amber: #b86b00;
+      --red: #b71c1c;
+      --green: #1b6e42;
+      --mono: "JetBrains Mono", "SF Mono", "Cascadia Mono", ui-monospace, Menlo, Consolas, monospace;
+      --sans: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background: var(--bg);
+      color: var(--ink);
+      font-family: var(--sans);
+      font-size: 13px;
+      line-height: 1.4;
+      min-height: 100vh;
+    }
+
+    /* Top Instrument Bar */
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 16px;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border-strong);
+    }
+
+    .brand {
+      display: flex;
+      align-items: baseline;
+      gap: 10px;
+    }
+    .brand h1 {
+      font-family: var(--mono);
+      font-size: 14px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+    }
+    .brand span {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    .conn-bar {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .seg {
+      display: inline-flex;
+      border: 1px solid var(--border-strong);
+      background: var(--panel-alt);
+    }
+    .seg button {
+      border: 0;
+      background: transparent;
+      padding: 5px 10px;
+      font-family: var(--mono);
+      font-size: 11px;
+      cursor: pointer;
+      color: var(--muted);
+    }
+    .seg button.active {
+      background: var(--ink);
+      color: #fff;
+    }
+
+    input[type="text"] {
+      font-family: var(--mono);
+      font-size: 12px;
+      padding: 5px 8px;
+      border: 1px solid var(--border-strong);
+      background: #fff;
+      color: var(--ink);
+      width: 175px;
+    }
+    input[type="text"]:disabled {
+      background: var(--panel-alt);
+      color: var(--muted);
+    }
+
+    .btn {
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      padding: 6px 12px;
+      border: 1px solid var(--border-strong);
+      background: var(--panel);
+      color: var(--ink);
+      cursor: pointer;
+    }
+    .btn:hover:not(:disabled) { background: #e6e6e0; }
+    .btn:active:not(:disabled) { transform: translateY(1px); }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+    .btn-primary {
+      background: var(--ink);
+      color: #fff;
+      border-color: var(--ink);
+    }
+    .btn-primary:hover:not(:disabled) { background: #2e2e2a; }
+
+    .btn-estop {
+      background: var(--red);
+      color: #fff;
+      border: 1px solid #7f0000;
+      padding: 10px 14px;
+      font-size: 12px;
+      width: 100%;
+    }
+    .btn-estop:hover:not(:disabled) { background: #9a1414; }
+
+    .status-tag {
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 700;
+      padding: 4px 8px;
+      border: 1px solid var(--border-strong);
+      background: var(--panel-alt);
+      min-width: 96px;
+      text-align: center;
+    }
+    .status-tag.FILLING  { border-color: var(--water); color: var(--water); background: #eaf2fb; }
+    .status-tag.SLOWDOWN { border-color: var(--amber); color: var(--amber); background: #fdf4e3; }
+    .status-tag.SETTLING { border-color: var(--amber); color: var(--amber); background: #fdf4e3; }
+    .status-tag.DONE     { border-color: var(--green); color: var(--green); background: #e8f5ee; }
+    .status-tag.ESTOP    { border-color: var(--red);   color: #fff;         background: var(--red); }
+
+    /* Main Grid */
+    main {
+      display: grid;
+      grid-template-columns: 290px 1fr;
+      gap: 12px;
+      padding: 12px 16px 20px;
+      max-width: 1440px;
+      margin: 0 auto;
+    }
+
+    @media (max-width: 920px) {
+      main { grid-template-columns: 1fr; }
+    }
+
+    .panel {
+      background: var(--panel);
+      border: 1px solid var(--border);
+    }
+
+    .panel-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 7px 10px;
+      background: var(--panel-alt);
+      border-bottom: 1px solid var(--border);
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+
+    .panel-body { padding: 12px; }
+
+    /* Left Column */
+    .left-col {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    /* Vessel Visualization */
+    .vessel-wrap {
+      display: grid;
+      grid-template-columns: 44px 1fr;
+      gap: 8px;
+      align-items: stretch;
+    }
+
+    .ruler {
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      font-family: var(--mono);
+      font-size: 10px;
+      color: var(--muted);
+      text-align: right;
+      padding: 2px 0;
+    }
+
+    .tank {
+      position: relative;
+      height: 220px;
+      border: 2px solid var(--ink);
+      border-top: 1px dashed var(--border-strong);
+      background: #fff;
+      overflow: hidden;
+    }
+
+    .sensor-cap {
+      position: absolute;
+      top: 0;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 56px;
+      height: 10px;
+      background: var(--ink);
+      font-family: var(--mono);
+      font-size: 8px;
+      color: #fff;
+      text-align: center;
+      line-height: 10px;
+      letter-spacing: 0.05em;
+      z-index: 4;
+    }
+
+    .water {
+      position: absolute;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      height: 0%;
+      background: var(--water-fill);
+      border-top: 2px solid var(--water);
+      transition: height 80ms linear;
+      z-index: 1;
+    }
+
+    .line-target {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 50%;
+      border-top: 1px dashed var(--green);
+      z-index: 3;
+    }
+    .line-target span {
+      position: absolute;
+      right: 4px;
+      top: -13px;
+      font-family: var(--mono);
+      font-size: 9px;
+      color: var(--green);
+      background: rgba(255,255,255,0.85);
+      padding: 0 2px;
+    }
+
+    .line-cutoff {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 45%;
+      border-top: 1px dotted var(--amber);
+      z-index: 2;
+      display: none;
+    }
+    .line-cutoff span {
+      position: absolute;
+      left: 4px;
+      top: 1px;
+      font-family: var(--mono);
+      font-size: 9px;
+      color: var(--amber);
+      background: rgba(255,255,255,0.85);
+      padding: 0 2px;
+    }
+
+    /* Controls */
+    .ctrl-group { margin-bottom: 12px; }
+    .ctrl-group:last-child { margin-bottom: 0; }
+    .ctrl-label {
+      display: block;
+      font-family: var(--mono);
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      margin-bottom: 5px;
+    }
+
+    .preset-row {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+    }
+    .preset-row button.active {
+      background: var(--water);
+      color: #fff;
+      border-color: var(--water);
+    }
+
+    .method-list {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .method-opt {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      padding: 7px 8px;
+      border: 1px solid var(--border);
+      background: #fff;
+      cursor: pointer;
+    }
+    .method-opt.active {
+      border-color: var(--ink);
+      background: var(--panel-alt);
+    }
+    .method-opt input { margin-top: 2px; }
+    .method-opt strong {
+      display: block;
+      font-family: var(--mono);
+      font-size: 11px;
+    }
+    .method-opt small {
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    .action-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      margin-bottom: 8px;
+    }
+
+    /* Right Column */
+    .right-col {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    /* Numeric Readout Strip */
+    .readout-strip {
+      display: grid;
+      grid-template-columns: repeat(6, 1fr);
+      border: 1px solid var(--border);
+      background: var(--panel);
+    }
+    @media (max-width: 1150px) {
+      .readout-strip { grid-template-columns: repeat(3, 1fr); }
+    }
+    .cell {
+      padding: 9px 10px;
+      border-right: 1px solid var(--border);
+      border-bottom: 1px solid var(--border);
+    }
+    .cell:nth-child(6n) { border-right: 0; }
+    .cell .k {
+      font-family: var(--mono);
+      font-size: 10px;
+      text-transform: uppercase;
+      color: var(--muted);
+      letter-spacing: 0.05em;
+    }
+    .cell .v {
+      font-family: var(--mono);
+      font-size: 20px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      margin-top: 2px;
+    }
+    .cell .u {
+      font-size: 11px;
+      font-weight: 400;
+      color: var(--muted);
+      margin-left: 2px;
+    }
+
+    /* Strip Chart */
+    .chart-box {
+      padding: 10px;
+      background: #fff;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 250px;
+    }
+    .legend {
+      display: flex;
+      gap: 16px;
+      font-family: var(--mono);
+      font-size: 10px;
+      color: var(--muted);
+      margin-top: 6px;
+    }
+    .legend i {
+      display: inline-block;
+      width: 12px;
+      height: 2px;
+      vertical-align: middle;
+      margin-right: 5px;
+    }
+
+    /* Trial Log Table */
+    .table-wrap {
+      max-height: 220px;
+      overflow-y: auto;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-family: var(--mono);
+      font-size: 11px;
+    }
+    th, td {
+      padding: 6px 8px;
+      border-bottom: 1px solid var(--border);
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+    }
+    th {
+      position: sticky;
+      top: 0;
+      background: var(--panel-alt);
+      color: var(--muted);
+      font-weight: 700;
+      text-transform: uppercase;
+      font-size: 10px;
+    }
+    th:first-child, td:first-child,
+    th:nth-child(2), td:nth-child(2) { text-align: left; }
+
+    .err-hi { color: var(--red); font-weight: 700; }
+    .err-ok { color: var(--green); font-weight: 700; }
+
+    .empty-row {
+      text-align: center !important;
+      color: var(--muted);
+      padding: 18px !important;
+    }
+  </style>
+</head>
+<body>
+
+<header>
+  <div class="brand">
+    <h1>PRECISIONFILL // BENCH MONITOR</h1>
+    <span>ESP32 + HC-SR04 + IRLZ44N &middot; 10 Hz</span>
+  </div>
+
+  <div class="conn-bar">
+    <div class="seg" role="group" aria-label="Source Mode">
+      <button id="modeSim" class="active">SIM 10Hz</button>
+      <button id="modeWs">ESP32 WS</button>
+    </div>
+    <input type="text" id="wsUrl" value="ws://192.168.4.1:81" disabled />
+    <button id="btnConnect" class="btn" disabled>Connect</button>
+    <div id="stateBadge" class="status-tag">IDLE</div>
+  </div>
+</header>
+
+<main>
+  <!-- Left Column: Vessel + Hardware Controls -->
+  <section class="left-col">
+    <div class="panel">
+      <div class="panel-head">
+        <span>Vessel Level</span>
+        <span id="vesselMeta">H = 16.0 cm</span>
+      </div>
+      <div class="panel-body">
+        <div class="vessel-wrap">
+          <div class="ruler">
+            <span>100%</span>
+            <span>75%</span>
+            <span>50%</span>
+            <span>25%</span>
+            <span>0%</span>
+          </div>
+          <div class="tank">
+            <div class="sensor-cap">HC-SR04</div>
+            <div id="targetLine" class="line-target"><span id="targetTag">TGT 50%</span></div>
+            <div id="cutoffLine" class="line-cutoff"><span id="cutoffTag">CUT</span></div>
+            <div id="waterBar" class="water"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head">
+        <span>Control Deck</span>
+        <span>SW1–SW5 Mirror</span>
+      </div>
+      <div class="panel-body">
+        <div class="ctrl-group">
+          <span class="ctrl-label">Target Fill Level</span>
+          <div class="preset-row">
+            <button class="btn preset" data-target="30">30%</button>
+            <button class="btn preset active" data-target="50">50%</button>
+            <button class="btn preset" data-target="70">70%</button>
+          </div>
+        </div>
+
+        <div class="ctrl-group">
+          <span class="ctrl-label">Control Algorithm</span>
+          <div class="method-list">
+            <label class="method-opt" id="optA">
+              <input type="radio" name="method" value="A" />
+              <div>
+                <strong>Method A &mdash; Fixed Threshold</strong>
+                <small>100% PWM until Level &ge; Target</small>
+              </div>
+            </label>
+            <label class="method-opt active" id="optB">
+              <input type="radio" name="method" value="B" checked />
+              <div>
+                <strong>Method B &mdash; Predictive Cutoff</strong>
+                <small>2-stage PWM slowdown + velocity lead</small>
+              </div>
+            </label>
+          </div>
+        </div>
+
+        <div class="ctrl-group">
+          <div class="action-row">
+            <button id="btnStart" class="btn btn-primary">Start Fill</button>
+            <button id="btnReset" class="btn">Drain / Reset</button>
+          </div>
+          <button id="btnEstop" class="btn btn-estop">E-STOP (CUT PUMP)</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Right Column: Readouts + Strip Chart + Trial Log -->
+  <section class="right-col">
+    <div class="readout-strip">
+      <div class="cell"><div class="k">Level</div><div class="v"><span id="valLevel">0.0</span><span class="u">%</span></div></div>
+      <div class="cell"><div class="k">Echo Dist</div><div class="v"><span id="valDist">20.0</span><span class="u">cm</span></div></div>
+      <div class="cell"><div class="k">Fill Rate</div><div class="v"><span id="valRate">0.0</span><span class="u">%/s</span></div></div>
+      <div class="cell"><div class="k">Pump PWM</div><div class="v"><span id="valPwm">0</span><span class="u">%</span></div></div>
+      <div class="cell"><div class="k">Elapsed</div><div class="v"><span id="valTime">0.0</span><span class="u">s</span></div></div>
+      <div class="cell"><div class="k">Error</div><div class="v"><span id="valErr">--</span><span class="u">%</span></div></div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head">
+        <span>Real-Time Strip Chart (10 Hz)</span>
+        <span id="chartInfo">Window: 20.0 s</span>
+      </div>
+      <div class="chart-box">
+        <canvas id="stripChart" width="900" height="250"></canvas>
+        <div class="legend">
+          <span><i style="background:#1d5fa7"></i>Level (%)</span>
+          <span><i style="background:#b86b00"></i>PWM Duty (%)</span>
+          <span><i style="background:#1b6e42; border-top:1px dashed #1b6e42; height:0"></i>Target (%)</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head">
+        <span>Experimental Trial Log (<span id="trialCount">0</span> / 45)</span>
+        <div style="display:flex; gap:6px;">
+          <button id="btnCsv" class="btn" style="padding:3px 8px;">Export CSV</button>
+          <button id="btnClearLog" class="btn" style="padding:3px 8px;">Clear</button>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Method</th>
+              <th>Target (%)</th>
+              <th>Final (%)</th>
+              <th>Overshoot (%)</th>
+              <th>Time (s)</th>
+              <th>Cutoff (%)</th>
+            </tr>
+          </thead>
+          <tbody id="logBody">
+            <tr><td colspan="7" class="empty-row">No completed runs logged yet.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script>
+(() => {
+  // Tank calibration (matches benchtop vessel geometry)
+  const TANK_EMPTY_CM = 20.0;
+  const TANK_FULL_CM  = 4.0;
+  const USABLE_CM     = TANK_EMPTY_CM - TANK_FULL_CM;
+
+  // Physics constants for 10 Hz simulator
+  const DT            = 0.1;     // 100 ms tick
+  const MAX_FLOW_RATE = 11.5;    // %/s at 100% PWM
+  const HYDRAULIC_TAU = 0.36;    // seconds of pump/column coasting inertia
+  const SLOWDOWN_BAND = 12.0;    // % below target to drop into stage-2 PWM
+  const STAGE2_PWM    = 46;      // % duty cycle during approach
+  const MAX_POINTS    = 200;     // 20 seconds @ 10 Hz
+
+  const state = {
+    mode: "SIM",        // "SIM" | "WS"
+    method: "B",        // "A" | "B"
+    target: 50,
+    runState: "IDLE",   // IDLE | FILLING | SLOWDOWN | SETTLING | DONE | ESTOP
+    level: 0,
+    flow: 0,            // actual fluid inflow rate (%/s) with inertia
+    pwm: 0,
+    elapsed: 0,
+    settleTimer: 0,
+    cutoffLevel: null,
+    ws: null,
+    history: [],        // { level, pwm, target }
+    trials: []
+  };
+
+  // DOM refs
+  const $ = id => document.getElementById(id);
+  const el = {
+    modeSim: $("modeSim"), modeWs: $("modeWs"), wsUrl: $("wsUrl"), btnConnect: $("btnConnect"),
+    stateBadge: $("stateBadge"), waterBar: $("waterBar"), targetLine: $("targetLine"),
+    targetTag: $("targetTag"), cutoffLine: $("cutoffLine"), cutoffTag: $("cutoffTag"),
+    valLevel: $("valLevel"), valDist: $("valDist"), valRate: $("valRate"),
+    valPwm: $("valPwm"), valTime: $("valTime"), valErr: $("valErr"),
+    btnStart: $("btnStart"), btnReset: $("btnReset"), btnEstop: $("btnEstop"),
+    logBody: $("logBody"), trialCount: $("trialCount"), btnCsv: $("btnCsv"), btnClearLog: $("btnClearLog"),
+    canvas: $("stripChart")
+  };
+  const ctx = el.canvas.getContext("2d");
+
+  // --- Controls ---
+  document.querySelectorAll(".preset").forEach(btn => {
+    btn.addEventListener("click", () => {
+      if (state.runState === "FILLING" || state.runState === "SLOWDOWN") return;
+      document.querySelectorAll(".preset").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      state.target = Number(btn.dataset.target);
+      updateTargetMarkers();
+      if (state.mode === "WS") sendWs({ cmd: "SET_TARGET", target: state.target });
+    });
+  });
+
+  document.querySelectorAll('input[name="method"]').forEach(radio => {
+    radio.addEventListener("change", () => {
+      state.method = radio.value;
+      $("optA").classList.toggle("active", state.method === "A");
+      $("optB").classList.toggle("active", state.method === "B");
+      if (state.mode === "WS") sendWs({ cmd: "SET_METHOD", method: state.method });
+    });
+  });
+
+  el.modeSim.addEventListener("click", () => setMode("SIM"));
+  el.modeWs.addEventListener("click", () => setMode("WS"));
+
+  el.btnConnect.addEventListener("click", () => {
+    if (state.ws && state.ws.readyState === WebSocket.OPEN) {
+      state.ws.close();
+      return;
+    }
+    connectWs();
+  });
+
+  el.btnStart.addEventListener("click", () => {
+    if (state.mode === "WS") {
+      sendWs({ cmd: "START", method: state.method, target: state.target });
+      return;
+    }
+    if (state.runState === "DONE" || state.runState === "ESTOP") resetSim();
+    if (state.level >= state.target) resetSim();
+    state.runState = "FILLING";
+    state.elapsed = 0;
+    state.settleTimer = 0;
+    state.cutoffLevel = null;
+    el.cutoffLine.style.display = "none";
+  });
+
+  el.btnReset.addEventListener("click", () => {
+    if (state.mode === "WS") sendWs({ cmd: "RESET" });
+    resetSim();
+  });
+
+  el.btnEstop.addEventListener("click", () => {
+    if (state.mode === "WS") sendWs({ cmd: "ESTOP" });
+    state.pwm = 0;
+    state.runState = "ESTOP";
+    render();
+  });
+
+  el.btnClearLog.addEventListener("click", () => {
+    state.trials = [];
+    renderLog();
+  });
+
+  el.btnCsv.addEventListener("click", exportCsv);
+
+  function setMode(mode) {
+    state.mode = mode;
+    el.modeSim.classList.toggle("active", mode === "SIM");
+    el.modeWs.classList.toggle("active", mode === "WS");
+    const isWs = mode === "WS";
+    el.wsUrl.disabled = !isWs;
+    el.btnConnect.disabled = !isWs;
+    if (!isWs && state.ws) state.ws.close();
+  }
+
+  function resetSim() {
+    state.runState = "IDLE";
+    state.level = 0;
+    state.flow = 0;
+    state.pwm = 0;
+    state.elapsed = 0;
+    state.settleTimer = 0;
+    state.cutoffLevel = null;
+    state.history = [];
+    el.cutoffLine.style.display = "none";
+    el.valErr.textContent = "--";
+    render();
+  }
+
+  // --- WebSocket (Live ESP32) ---
+  function connectWs() {
+    try {
+      const ws = new WebSocket(el.wsUrl.value.trim());
+      state.ws = ws;
+      el.btnConnect.textContent = "Connecting...";
+      ws.onopen = () => { el.btnConnect.textContent = "Disconnect"; };
+      ws.onclose = () => { el.btnConnect.textContent = "Connect"; };
+      ws.onerror = () => { el.btnConnect.textContent = "Retry"; };
+      ws.onmessage = evt => {
+        try {
+          const d = JSON.parse(evt.data);
+          const prevLevel = state.level;
+          if (typeof d.level === "number") state.level = d.level;
+          if (typeof d.pwm === "number") state.pwm = d.pwm;
+          if (typeof d.state === "string") state.runState = d.state;
+          if (typeof d.target === "number") { state.target = d.target; updateTargetMarkers(); }
+          state.flow = (state.level - prevLevel) / DT;
+          pushHistory();
+          render(d.dist);
+        } catch (_) {}
+      };
+    } catch (_) {
+      el.btnConnect.textContent = "Retry";
+    }
+  }
+
+  function sendWs(payload) {
+    if (state.ws && state.ws.readyState === WebSocket.OPEN) {
+      state.ws.send(JSON.stringify(payload));
+    }
+  }
+
+  // --- 10 Hz Simulator Loop ---
+  setInterval(() => {
+    if (state.mode !== "SIM") return;
+
+    if (state.runState === "FILLING" || state.runState === "SLOWDOWN") {
+      state.elapsed += DT;
+
+      if (state.method === "A") {
+        // Conventional fixed-speed threshold
+        state.pwm = 100;
+        if (state.level >= state.target) {
+          triggerCutoff();
+        }
+      } else {
+        // Method B: 2-stage slowdown + adaptive predictive cutoff
+        const remaining = state.target - state.level;
+        if (remaining <= SLOWDOWN_BAND) {
+          state.runState = "SLOWDOWN";
+          state.pwm = STAGE2_PWM;
+        } else {
+          state.pwm = 100;
+        }
+        // Predict coasting distance from current flow velocity
+        const predictedCoast = state.flow * (HYDRAULIC_TAU + 0.08);
+        if (state.level + predictedCoast >= state.target) {
+          triggerCutoff();
+        }
+      }
+    } else if (state.runState === "SETTLING") {
+      state.elapsed += DT;
+      state.settleTimer += DT;
+      state.pwm = 0;
+      if (state.settleTimer >= 1.5 && state.flow < 0.08) {
+        state.runState = "DONE";
+        logTrial();
+      }
+    }
+
+    // First-order hydraulic inertia + slight ultrasonic sensor jitter
+    const targetFlow = (state.pwm / 100) * MAX_FLOW_RATE;
+    state.flow += ((targetFlow - state.flow) / HYDRAULIC_TAU) * DT;
+    if (state.flow < 0.02 && state.pwm === 0) state.flow = 0;
+
+    state.level = Math.min(100, Math.max(0, state.level + state.flow * DT));
+    if (state.runState !== "IDLE") pushHistory();
+    render();
+  }, DT * 1000);
+
+  function triggerCutoff() {
+    state.pwm = 0;
+    state.cutoffLevel = state.level;
+    state.runState = "SETTLING";
+    el.cutoffLine.style.display = "block";
+    el.cutoffLine.style.bottom = `${Math.min(100, state.cutoffLevel)}%`;
+    el.cutoffTag.textContent = `CUT ${state.cutoffLevel.toFixed(1)}%`;
+  }
+
+  function pushHistory() {
+    state.history.push({ level: state.level, pwm: state.pwm, target: state.target });
+    if (state.history.length > MAX_POINTS) state.history.shift();
+  }
+
+  function logTrial() {
+    const overshoot = state.level - state.target;
+    state.trials.unshift({
+      id: state.trials.length + 1,
+      method: state.method,
+      target: state.target,
+      final: state.level,
+      overshoot,
+      time: state.elapsed,
+      cutoff: state.cutoffLevel ?? state.target
+    });
+    renderLog();
+  }
+
+  // --- Rendering ---
+  function updateTargetMarkers() {
+    el.targetLine.style.bottom = `${state.target}%`;
+    el.targetTag.textContent = `TGT ${state.target}%`;
+  }
+
+  function render(overrideDist) {
+    const noise = state.runState === "IDLE" ? 0 : (Math.random() - 0.5) * 0.14;
+    const dist = typeof overrideDist === "number"
+      ? overrideDist
+      : Math.max(2.0, TANK_EMPTY_CM - (state.level / 100) * USABLE_CM + noise);
+
+    el.stateBadge.textContent = state.runState;
+    el.stateBadge.className = `status-tag ${state.runState}`;
+
+    el.waterBar.style.height = `${state.level.toFixed(1)}%`;
+    el.valLevel.textContent = state.level.toFixed(1);
+    el.valDist.textContent  = dist.toFixed(1);
+    el.valRate.textContent  = state.flow.toFixed(1);
+    el.valPwm.textContent   = Math.round(state.pwm);
+    el.valTime.textContent  = state.elapsed.toFixed(1);
+
+    if (state.runState === "DONE") {
+      const err = state.level - state.target;
+      el.valErr.textContent = `${err >= 0 ? "+" : ""}${err.toFixed(2)}`;
+      el.valErr.style.color = Math.abs(err) <= 1.5 ? "var(--green)" : "var(--red)";
+    } else if (state.runState === "IDLE") {
+      el.valErr.textContent = "--";
+      el.valErr.style.color = "var(--ink)";
+    }
+
+    drawChart();
+  }
+
+  function drawChart() {
+    const W = el.canvas.width;
+    const H = el.canvas.height;
+    const pad = { l: 38, r: 10, t: 10, b: 22 };
+    const cw = W - pad.l - pad.r;
+    const ch = H - pad.t - pad.b;
+
+    ctx.clearRect(0, 0, W, H);
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, W, H);
+
+    // Grid lines (0, 25, 50, 75, 100%)
+    ctx.strokeStyle = "#e2e2dc";
+    ctx.lineWidth = 1;
+    ctx.font = "10px ui-monospace, Menlo, monospace";
+    ctx.fillStyle = "#5c5c56";
+    ctx.textAlign = "right";
+
+    for (let v = 0; v <= 100; v += 25) {
+      const y = pad.t + ch - (v / 100) * ch;
+      ctx.beginPath();
+      ctx.moveTo(pad.l, y);
+      ctx.lineTo(W - pad.r, y);
+      ctx.stroke();
+      ctx.fillText(`${v}%`, pad.l - 6, y + 3);
+    }
+
+    // Vertical time ticks (every 5s)
+    ctx.textAlign = "center";
+    for (let i = 0; i <= 4; i++) {
+      const x = pad.l + (i / 4) * cw;
+      ctx.beginPath();
+      ctx.moveTo(x, pad.t);
+      ctx.lineTo(x, pad.t + ch);
+      ctx.stroke();
+      ctx.fillText(`-${20 - i * 5}s`, x, H - 6);
+    }
+
+    // Target line
+    const ty = pad.t + ch - (state.target / 100) * ch;
+    ctx.save();
+    ctx.setLineDash([5, 4]);
+    ctx.strokeStyle = "#1b6e42";
+    ctx.lineWidth = 1.25;
+    ctx.beginPath();
+    ctx.moveTo(pad.l, ty);
+    ctx.lineTo(W - pad.r, ty);
+    ctx.stroke();
+    ctx.restore();
+
+    if (state.history.length < 2) return;
+
+    const plotLine = (key, color, width) => {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
+      ctx.beginPath();
+      const offset = MAX_POINTS - state.history.length;
+      state.history.forEach((pt, idx) => {
+        const x = pad.l + ((idx + offset) / (MAX_POINTS - 1)) * cw;
+        const y = pad.t + ch - (pt[key] / 100) * ch;
+        if (idx === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      });
+      ctx.stroke();
+    };
+
+    plotLine("pwm", "#b86b00", 1.25);
+    plotLine("level", "#1d5fa7", 2.2);
+  }
+
+  function renderLog() {
+    el.trialCount.textContent = state.trials.length;
+    if (!state.trials.length) {
+      el.logBody.innerHTML = '<tr><td colspan="7" class="empty-row">No completed runs logged yet.</td></tr>';
+      return;
+    }
+    el.logBody.innerHTML = state.trials.map(t => {
+      const cls = Math.abs(t.overshoot) <= 1.5 ? "err-ok" : "err-hi";
+      const sign = t.overshoot >= 0 ? "+" : "";
+      return `<tr>
+        <td>#${t.id}</td>
+        <td>Method ${t.method}</td>
+        <td>${t.target.toFixed(0)}</td>
+        <td>${t.final.toFixed(2)}</td>
+        <td class="${cls}">${sign}${t.overshoot.toFixed(2)}</td>
+        <td>${t.time.toFixed(1)}</td>
+        <td>${t.cutoff.toFixed(1)}</td>
+      </tr>`;
+    }).join("");
+  }
+
+  function exportCsv() {
+    if (!state.trials.length) return;
+    const header = "trial,method,target_pct,final_pct,overshoot_pct,fill_time_s,cutoff_pct\n";
+    const rows = [...state.trials].reverse().map(t =>
+      `${t.id},${t.method},${t.target},${t.final.toFixed(2)},${t.overshoot.toFixed(2)},${t.time.toFixed(1)},${t.cutoff.toFixed(1)}`
+    ).join("\n");
+    const blob = new Blob([header + rows], { type: "text/csv" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `precisionfill_trials_${Date.now()}.csv`;
+    a.click();
+  }
+
+  updateTargetMarkers();
+  render();
+})();
+</script>
+</body>
+</html>
